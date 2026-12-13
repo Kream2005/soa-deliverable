@@ -1,0 +1,219 @@
+{
+  "info": {
+    "name": "TP7 Ecommerce Demo",
+    "description": "Demo bout-en-bout via api-gateway:8080.\n\nOrdre: 01 → 08.\nAvant: config-server, discovery-server, puis les 4 services. Eureka http://localhost:8761 doit montrer les 4 clients UP.\nPour 08: arreter inventory-service dans IntelliJ, envoyer, puis le relancer.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "host", "value": "http://localhost:8080" },
+    { "key": "customerId", "value": "1" },
+    { "key": "productId", "value": "1" },
+    { "key": "orderConfirmedId", "value": "1" },
+    { "key": "orderPendingId", "value": "2" }
+  ],
+  "item": [
+    {
+      "name": "01 Create customer (gateway → customer-service)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const body = pm.response.json();",
+              "pm.collectionVariables.set('customerId', String(body.id));",
+              "pm.test('has id', () => pm.expect(body.id).to.be.a('number'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Alice\",\n  \"email\": \"alice@mail.com\"\n}"
+        },
+        "url": "{{host}}/customers",
+        "description": "Entre par :8080. La gateway route /customers/** vers customer-service (Eureka)."
+      }
+    },
+    {
+      "name": "02 Create product stock=5 (gateway → inventory-service)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const body = pm.response.json();",
+              "pm.collectionVariables.set('productId', String(body.id));",
+              "pm.test('quantity is 5', () => pm.expect(body.quantity).to.eql(5));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Laptop\",\n  \"quantity\": 5\n}"
+        },
+        "url": "{{host}}/inventory/products",
+        "description": "Route /inventory/** → inventory-service. Stock initial 5."
+      }
+    },
+    {
+      "name": "03 Order qty=3 → CONFIRMED (order ↔ customer + inventory)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const body = pm.response.json();",
+              "pm.collectionVariables.set('orderConfirmedId', String(body.id));",
+              "pm.test('CONFIRMED', () => pm.expect(body.status).to.eql('CONFIRMED'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": {{customerId}},\n  \"productId\": {{productId}},\n  \"quantity\": 3\n}"
+        },
+        "url": "{{host}}/orders",
+        "description": "Gateway → order-service.\norder appelle customer (exists) puis inventory (reserve).\nStock 5≥3 → RESERVED → CONFIRMED. Stock restant 2."
+      }
+    },
+    {
+      "name": "04 Order qty=4 → PENDING_STOCK (backorder)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const body = pm.response.json();",
+              "pm.collectionVariables.set('orderPendingId', String(body.id));",
+              "pm.test('PENDING_STOCK', () => pm.expect(body.status).to.eql('PENDING_STOCK'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": {{customerId}},\n  \"productId\": {{productId}},\n  \"quantity\": 4\n}"
+        },
+        "url": "{{host}}/orders",
+        "description": "Stock restant 2 < 4 → inventory cree un backorder WAITING.\norder passe PENDING_STOCK. Montre la collaboration entre services."
+      }
+    },
+    {
+      "name": "05 See waiting supply (inventory backorders)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('at least one WAITING', () => {",
+              "  pm.expect(body.length).to.be.above(0);",
+              "  pm.expect(body[0].status).to.eql('WAITING');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{host}}/inventory/backorders",
+        "description": "Fonctionnalite TP: commandes en attente d'approvisionnement (cote inventory)."
+      }
+    },
+    {
+      "name": "06 Restock → fulfil backorder + notify order",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('stock increased', () => pm.expect(body.quantity).to.be.above(2));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{host}}/inventory/products/{{productId}}/add?quantity=10",
+        "description": "inventory ajoute le stock, fulfilWaiting, puis Feign vers order-service (status CONFIRMED).\nCallback HTTP entre microservices."
+      }
+    },
+    {
+      "name": "07 Check order was confirmed after restock",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('now CONFIRMED', () => pm.expect(body.status).to.eql('CONFIRMED'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{host}}/orders/{{orderPendingId}}",
+        "description": "La commande 04 etait PENDING_STOCK, elle doit etre CONFIRMED apres 06."
+      }
+    },
+    {
+      "name": "08 Resilience — order while inventory DOWN → 503",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('503 Service Unavailable', () => pm.response.to.have.status(503));",
+              "const body = pm.response.json();",
+              "pm.test('mentions inventory', () => pm.expect(body.message).to.include('inventory'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": {{customerId}},\n  \"productId\": {{productId}},\n  \"quantity\": 1\n}"
+        },
+        "url": "{{host}}/orders",
+        "description": "MANUEL: stopper inventory-service avant d'envoyer.\nFeign fallback + circuit breaker → 503 sans bloquer.\nPuis relancer inventory."
+      }
+    }
+  ]
+}

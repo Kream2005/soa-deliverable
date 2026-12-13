@@ -1,0 +1,55 @@
+@host = http://localhost:8080
+
+### 1. creer un client
+POST {{host}}/customers
+Content-Type: application/json
+
+{"name":"Alice","email":"alice@mail.com"}
+
+### 2. creer un produit (stock 5)
+POST {{host}}/inventory/products
+Content-Type: application/json
+
+{"name":"Laptop","quantity":5}
+
+### 3. commande dans le stock -> CONFIRMED
+POST {{host}}/orders
+Content-Type: application/json
+
+{"customerId":1,"productId":1,"quantity":3}
+
+### 4. commande au-dela du stock -> PENDING_STOCK
+POST {{host}}/orders
+Content-Type: application/json
+
+{"customerId":1,"productId":1,"quantity":4}
+
+### 5. commandes en attente d'approvisionnement
+GET {{host}}/inventory/backorders
+
+### 6. commandes en attente de stock
+GET {{host}}/orders/pending
+
+### 7. reapprovisionnement -> la commande 2 passe CONFIRMED
+POST {{host}}/inventory/products/1/add?quantity=10
+
+### 8. verifier la commande 2
+GET {{host}}/orders/2
+
+### 9. verification de stock via order-service
+GET {{host}}/orders/stock/1?quantity=3
+
+### 10. client inconnu -> 400
+POST {{host}}/orders
+Content-Type: application/json
+
+{"customerId":99,"productId":1,"quantity":1}
+
+### 11. corps invalide -> 400
+POST {{host}}/customers
+Content-Type: application/json
+
+{"name":"","email":"bad"}
+
+### 12. sante de customer-service
+GET http://localhost:8081/actuator/health
